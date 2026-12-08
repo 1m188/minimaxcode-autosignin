@@ -261,23 +261,31 @@ func printSigninOutcome(res runner.SigninOutcome) {
 		rotatedNote = "（已刷新并写回新 Token）"
 	}
 
+	creditNote := ""
+	if summary := res.CreditBalance.Summary(); summary != "" {
+		creditNote = fmt.Sprintf("，当前积分余额: %s", summary)
+	}
+
 	switch res.Event {
 	case notify.EventSigninSuccess:
 		expStr := ""
 		if !res.ExpireAt.IsZero() {
 			expStr = fmt.Sprintf("，有效期至 %s", res.ExpireAt.Local().Format("2006-01-02 15:04:05"))
 		}
-		fmt.Printf("%s 签到成功：第 %d/7 天，获得 +%d 积分（连续 %d 天%s）%s\n",
-			prefix, res.DayNo, res.Points, res.StreakDays, expStr, rotatedNote)
+		fmt.Printf("%s 签到成功：第 %d/7 天，获得 +%d 积分（连续 %d 天%s）%s%s\n",
+			prefix, res.DayNo, res.Points, res.StreakDays, expStr, creditNote, rotatedNote)
 	case notify.EventAlreadySigned:
-		fmt.Printf("%s 今日已签到：第 %d/7 天（连续 %d 天），幂等跳过%s\n",
-			prefix, res.DayNo, res.StreakDays, rotatedNote)
+		fmt.Printf("%s 今日已签到：第 %d/7 天（连续 %d 天），幂等跳过%s%s\n",
+			prefix, res.DayNo, res.StreakDays, creditNote, rotatedNote)
 	case notify.EventAuthExpired:
 		fmt.Fprintf(os.Stderr, "%s 登录凭据已失效，请重新执行 login: %v\n", prefix, res.Err)
 	default:
 		fmt.Fprintf(os.Stderr, "%s 签到失败: %v\n", prefix, res.Err)
 	}
 
+	if res.CreditErr != nil {
+		fmt.Fprintf(os.Stderr, "%s 查询积分余额失败（不影响签到）: %v\n", prefix, res.CreditErr)
+	}
 	if res.NotifyErr != nil {
 		fmt.Fprintf(os.Stderr, "%s 钉钉推送失败: %v\n", prefix, res.NotifyErr)
 	}
@@ -293,8 +301,15 @@ func printStatusOutcome(res runner.StatusOutcome) {
 	if res.TokenRotated {
 		rotatedNote = "（已刷新并写回新 Token）"
 	}
-	fmt.Printf("[%s] 区域: %s | 连续签到: %d 天%s\n",
-		res.AccountName, strings.ToUpper(res.Region), res.Panel.StreakDays(), rotatedNote)
+	creditPart := ""
+	if summary := res.CreditBalance.Summary(); summary != "" {
+		creditPart = fmt.Sprintf(" | 当前积分余额: %s", summary)
+	}
+	fmt.Printf("[%s] 区域: %s | 连续签到: %d 天%s%s\n",
+		res.AccountName, strings.ToUpper(res.Region), res.Panel.StreakDays(), creditPart, rotatedNote)
+	if res.CreditErr != nil {
+		fmt.Fprintf(os.Stderr, "[%s] 查询积分余额失败: %v\n", res.AccountName, res.CreditErr)
+	}
 
 	for _, d := range res.Panel.SortedDays() {
 		todayMark := "  "

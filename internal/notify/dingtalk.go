@@ -158,6 +158,9 @@ func formatMarkdown(msg Message) (string, string) {
 	if msg.Points > 0 {
 		lines = append(lines, fmt.Sprintf("- **获得积分**：+%d", msg.Points))
 	}
+	if strings.TrimSpace(msg.CreditBalance) != "" {
+		lines = append(lines, fmt.Sprintf("- **当前积分余额**：%s", msg.CreditBalance))
+	}
 	if !msg.ExpireAt.IsZero() {
 		lines = append(lines, fmt.Sprintf("- **积分有效期至**：%s", msg.ExpireAt.Local().Format("2006-01-02 15:04:05")))
 	}

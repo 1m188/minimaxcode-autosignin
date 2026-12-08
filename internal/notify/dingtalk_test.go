@@ -28,13 +28,14 @@ func TestDingTalkNotifierSendSigned(t *testing.T) {
 	n.now = func() time.Time { return time.UnixMilli(1765156800000) }
 
 	err := n.Send(context.Background(), Message{
-		AccountName: "主账号",
-		Region:      "cn",
-		Event:       EventSigninSuccess,
-		DayNo:       2,
-		Points:      400,
-		StreakDays:  2,
-		Timestamp:   time.UnixMilli(1765156800000),
+		AccountName:   "主账号",
+		Region:        "cn",
+		Event:         EventSigninSuccess,
+		DayNo:         2,
+		Points:        400,
+		StreakDays:    2,
+		CreditBalance: "1,600（免费 1,200 + 购买 400）",
+		Timestamp:     time.UnixMilli(1765156800000),
 	})
 	if err != nil {
 		t.Fatalf("Send failed: %v", err)
@@ -43,7 +44,7 @@ func TestDingTalkNotifierSendSigned(t *testing.T) {
 	if !strings.Contains(gotQuery, "timestamp=1765156800000") || !strings.Contains(gotQuery, "sign=") {
 		t.Fatalf("expected signed query params, got: %s", gotQuery)
 	}
-	if gotPayload.MsgType != "markdown" || !strings.Contains(gotPayload.Markdown.Text, "+400") {
+	if gotPayload.MsgType != "markdown" || !strings.Contains(gotPayload.Markdown.Text, "+400") || !strings.Contains(gotPayload.Markdown.Text, "当前积分余额**：1,600（免费 1,200 + 购买 400）") {
 		t.Fatalf("unexpected payload: %+v", gotPayload)
 	}
 }

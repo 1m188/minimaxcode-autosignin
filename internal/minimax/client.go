@@ -51,61 +51,9 @@ type apiEnvelope struct {
 
 // DoJSON sends a signed request and decodes the envelope's data payload into out.
 func (c *Client) DoJSON(ctx context.Context, method, apiPath, accessToken string, reqBody any, out any) error {
-	var bodyStr string
-	var bodyReader io.Reader
-	if reqBody != nil {
-		raw, err := json.Marshal(reqBody)
-		if err != nil {
-			return fmt.Errorf("marshal request body: %w", err)
-		}
-		bodyStr = string(raw)
-		bodyReader = strings.NewReader(bodyStr)
-	}
-
-	signed := SignRequest(method, apiPath, c.region, bodyStr, c.now())
-	fullURL := c.baseURL + signed.PathWithQuery
-
-	req, err := http.NewRequestWithContext(ctx, method, fullURL, bodyReader)
+	_, env, err := c.doRaw(ctx, method, apiPath, accessToken, reqBody)
 	if err != nil {
-		return fmt.Errorf("build request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("x-timestamp", signed.Timestamp)
-	req.Header.Set("x-signature", signed.Signature)
-	req.Header.Set("yy", signed.YY)
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("request %s %s failed: %w", method, apiPath, err)
-	}
-	defer resp.Body.Close()
-
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil {
-		return fmt.Errorf("read response %s %s: %w", method, apiPath, err)
-	}
-
-	if resp.StatusCode == http.StatusUnauthorized {
-		return fmt.Errorf("%w (HTTP 401)", ErrUnauthorized)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("API %s %s returned HTTP %d: %s", method, apiPath, resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-
-	var env apiEnvelope
-	if err := json.Unmarshal(raw, &env); err != nil {
-		return fmt.Errorf("decode response %s %s: %w", method, apiPath, err)
-	}
-	if env.StatusInfo != nil && env.StatusInfo.Code != 0 {
-		if env.StatusInfo.Code == needLoginStatusCode {
-			return fmt.Errorf("%w (code %d: %s)", ErrUnauthorized, env.StatusInfo.Code, env.StatusInfo.Message)
-		}
-		return fmt.Errorf("API error (code %d): %s", env.StatusInfo.Code, env.StatusInfo.Message)
-	}
-	if env.BaseResp != nil && env.BaseResp.StatusCode != 0 {
-		return fmt.Errorf("API error (status_code %d): %s", env.BaseResp.StatusCode, env.BaseResp.StatusMsg)
+		return err
 	}
 	if len(env.Data) == 0 || string(env.Data) == "null" {
 		return fmt.Errorf("API %s %s returned empty data", method, apiPath)
@@ -116,4 +64,78 @@ func (c *Client) DoJSON(ctx context.Context, method, apiPath, accessToken string
 		}
 	}
 	return nil
+}
+
+// DoTopLevelJSON sends a signed request and decodes the top-level JSON body into out.
+func (c *Client) DoTopLevelJSON(ctx context.Context, method, apiPath, accessToken string, reqBody any, out any) error {
+	raw, _, err := c.doRaw(ctx, method, apiPath, accessToken, reqBody)
+	if err != nil {
+		return err
+	}
+	if out != nil {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return fmt.Errorf("decode body for %s %s: %w", method, apiPath, err)
+		}
+	}
+	return nil
+}
+
+func (c *Client) doRaw(ctx context.Context, method, apiPath, accessToken string, reqBody any) ([]byte, *apiEnvelope, error) {
+	var bodyStr string
+	var bodyReader io.Reader
+	if reqBody != nil {
+		raw, err := json.Marshal(reqBody)
+		if err != nil {
+			return nil, nil, fmt.Errorf("marshal request body: %w", err)
+		}
+		bodyStr = string(raw)
+		bodyReader = strings.NewReader(bodyStr)
+	}
+
+	signed := SignRequest(method, apiPath, c.region, bodyStr, c.now())
+	fullURL := c.baseURL + signed.PathWithQuery
+
+	req, err := http.NewRequestWithContext(ctx, method, fullURL, bodyReader)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("x-timestamp", signed.Timestamp)
+	req.Header.Set("x-signature", signed.Signature)
+	req.Header.Set("yy", signed.YY)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("request %s %s failed: %w", method, apiPath, err)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, nil, fmt.Errorf("read response %s %s: %w", method, apiPath, err)
+	}
+
+	if resp.StatusCode == http.StatusUnauthorized {
+		return nil, nil, fmt.Errorf("%w (HTTP 401)", ErrUnauthorized)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, nil, fmt.Errorf("API %s %s returned HTTP %d: %s", method, apiPath, resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+
+	var env apiEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, nil, fmt.Errorf("decode response %s %s: %w", method, apiPath, err)
+	}
+	if env.StatusInfo != nil && env.StatusInfo.Code != 0 {
+		if env.StatusInfo.Code == needLoginStatusCode {
+			return nil, nil, fmt.Errorf("%w (code %d: %s)", ErrUnauthorized, env.StatusInfo.Code, env.StatusInfo.Message)
+		}
+		return nil, nil, fmt.Errorf("API error (code %d): %s", env.StatusInfo.Code, env.StatusInfo.Message)
+	}
+	if env.BaseResp != nil && env.BaseResp.StatusCode != 0 {
+		return nil, nil, fmt.Errorf("API error (status_code %d): %s", env.BaseResp.StatusCode, env.BaseResp.StatusMsg)
+	}
+	return raw, &env, nil
 }

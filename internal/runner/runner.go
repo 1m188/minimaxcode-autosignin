@@ -17,28 +17,32 @@ const tokenRefreshSkew = 5 * time.Minute
 
 // SigninOutcome summarizes a single account's sign-in run.
 type SigninOutcome struct {
-	ConfigPath   string
-	AccountName  string
-	Region       string
-	Event        notify.EventType
-	TokenRotated bool
-	DayNo        int
-	Points       int
-	StreakDays   int
-	ExpireAt     time.Time
-	Detail       string
-	NotifyErr    error
-	Err          error
+	ConfigPath    string
+	AccountName   string
+	Region        string
+	Event         notify.EventType
+	TokenRotated  bool
+	DayNo         int
+	Points        int
+	StreakDays    int
+	CreditBalance *minimax.CreditBalance
+	CreditErr     error
+	ExpireAt      time.Time
+	Detail        string
+	NotifyErr     error
+	Err           error
 }
 
 // StatusOutcome summarizes a single account's status query.
 type StatusOutcome struct {
-	ConfigPath   string
-	AccountName  string
-	Region       string
-	TokenRotated bool
-	Panel        *minimax.SigninPanel
-	Err          error
+	ConfigPath    string
+	AccountName   string
+	Region        string
+	TokenRotated  bool
+	Panel         *minimax.SigninPanel
+	CreditBalance *minimax.CreditBalance
+	CreditErr     error
+	Err           error
 }
 
 // RefreshOutcome summarizes a single account's token refresh.
@@ -125,6 +129,7 @@ func (r *Runner) SigninAccount(ctx context.Context, cfgPath string) SigninOutcom
 		}
 		outcome.StreakDays = panel.StreakDays()
 		outcome.Detail = "今日已完成签到，本次幂等跳过"
+		r.fetchCreditBestEffort(ctx, cfgPath, cfg, oauthClient, apiClient, region, &outcome.CreditBalance, &outcome.CreditErr, &outcome.TokenRotated)
 		r.dispatchNotify(ctx, notifier, &outcome)
 		return outcome
 	}
@@ -154,6 +159,7 @@ func (r *Runner) SigninAccount(ctx context.Context, cfgPath string) SigninOutcom
 		outcome.Event = notify.EventSigninSuccess
 		outcome.Detail = "签到领取成功"
 	}
+	r.fetchCreditBestEffort(ctx, cfgPath, cfg, oauthClient, apiClient, region, &outcome.CreditBalance, &outcome.CreditErr, &outcome.TokenRotated)
 	r.dispatchNotify(ctx, notifier, &outcome)
 	return outcome
 }
@@ -197,6 +203,9 @@ func (r *Runner) StatusAccount(ctx context.Context, cfgPath string) StatusOutcom
 	outcome.TokenRotated = rotated
 	outcome.Panel = panel
 	outcome.Err = err
+	if err == nil {
+		r.fetchCreditBestEffort(ctx, cfgPath, cfg, oauthClient, apiClient, region, &outcome.CreditBalance, &outcome.CreditErr, &outcome.TokenRotated)
+	}
 	return outcome
 }
 
@@ -306,6 +315,33 @@ func (r *Runner) ensureAccessToken(
 	return grant.AccessToken, true, nil
 }
 
+func (r *Runner) fetchCreditBestEffort(
+	ctx context.Context,
+	cfgPath string,
+	cfg *config.AccountConfig,
+	oauthClient *oauth.Client,
+	apiClient *minimax.Client,
+	region string,
+	outBal **minimax.CreditBalance,
+	outErr *error,
+	outRotated *bool,
+) {
+	var bal *minimax.CreditBalance
+	rotated, err := r.withTokenRetry(ctx, cfgPath, cfg, oauthClient, region, func(accessToken string) error {
+		var getErr error
+		bal, getErr = apiClient.GetCreditBalance(ctx, accessToken)
+		return getErr
+	})
+	if rotated {
+		*outRotated = true
+	}
+	if err != nil {
+		*outErr = err
+		return
+	}
+	*outBal = bal
+}
+
 func (r *Runner) failOutcome(ctx context.Context, notifier notify.Notifier, outcome *SigninOutcome, err error) {
 	if errors.Is(err, oauth.ErrAuthExpired) {
 		outcome.Event = notify.EventAuthExpired
@@ -322,15 +358,16 @@ func (r *Runner) dispatchNotify(ctx context.Context, notifier notify.Notifier, o
 		return
 	}
 	msg := notify.Message{
-		AccountName: outcome.AccountName,
-		Region:      outcome.Region,
-		Event:       outcome.Event,
-		DayNo:       outcome.DayNo,
-		Points:      outcome.Points,
-		StreakDays:  outcome.StreakDays,
-		ExpireAt:    outcome.ExpireAt,
-		Detail:      outcome.Detail,
-		Timestamp:   r.now(),
+		AccountName:   outcome.AccountName,
+		Region:        outcome.Region,
+		Event:         outcome.Event,
+		DayNo:         outcome.DayNo,
+		Points:        outcome.Points,
+		StreakDays:    outcome.StreakDays,
+		CreditBalance: outcome.CreditBalance.Summary(),
+		ExpireAt:      outcome.ExpireAt,
+		Detail:        outcome.Detail,
+		Timestamp:     r.now(),
 	}
 	outcome.NotifyErr = notifier.Send(ctx, msg)
 }
