@@ -1,6 +1,6 @@
-# MiniMax Code 自动签到工具（Go）
+# MiniMax Code 自动积分领取签到工具
 
-轻量级、无需安装 MiniMax Code 客户端的命令行自动签到工具。通过官方 OAuth 2.0 Device Code 授权获取凭据，支持单账号 / 多账号目录批量签到、自动维护一次性轮换的 `refresh_token`，以及钉钉机器人推送。
+轻量级、无需安装 MiniMax Code 客户端的命令行自动签到工具。通过官方 OAuth 2.0 Device Code 授权获取凭据，支持单账号 / 多账号目录批量签到、自动维护一次性轮换的 `refresh_token`，以及通知推送。
 
 ## 特性
 
@@ -91,24 +91,6 @@ cp configs/account.example.yaml configs/alice.yaml
 - `0`：全部账号执行成功（含今日已签到幂等跳过）
 - `1`：配置解析、网络或接口异常
 - `2`：至少一个账号的登录凭据已失效，需要重新执行 `login`
-
-## 定时调度示例
-
-### Linux / macOS（crontab）
-
-每天上午 09:05 自动执行并记录日志：
-
-```cron
-5 9 * * * /path/to/minimax-signin signin -c /path/to/configs/ >> /var/log/minimax-signin.log 2>&1
-```
-
-### Windows（任务计划程序）
-
-创建一个每日触发的基本任务，操作程序指向 `minimax-signin.exe`，参数填写：
-
-```text
-signin -c D:\path\to\configs\
-```
 
 ## 注意事项
 
