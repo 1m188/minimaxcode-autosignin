@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"minimaxcode-autosignin/internal/config"
+	"minimaxcode-autosignin/internal/logger"
 	"minimaxcode-autosignin/internal/minimax"
 	"minimaxcode-autosignin/internal/notify"
 	"minimaxcode-autosignin/internal/oauth"
@@ -38,17 +39,26 @@ func run(args []string) int {
 	defer stop()
 
 	switch args[0] {
-	case "login":
-		return cmdLogin(ctx, args[1:])
-	case "signin":
-		return cmdSignin(ctx, args[1:])
-	case "status":
-		return cmdStatus(ctx, args[1:])
-	case "refresh":
-		return cmdRefresh(ctx, args[1:])
 	case "-h", "--help", "help":
 		printUsage()
 		return exitOK
+	case "login", "signin", "status", "refresh":
+		log := logger.New("logs")
+		defer func() { _ = log.Close() }()
+
+		var code int
+		switch args[0] {
+		case "login":
+			code = cmdLogin(ctx, log, args[1:])
+		case "signin":
+			code = cmdSignin(ctx, log, args[1:])
+		case "status":
+			code = cmdStatus(ctx, log, args[1:])
+		case "refresh":
+			code = cmdRefresh(ctx, log, args[1:])
+		}
+		log.Info("命令 %s 执行结束 (exit_code=%d)", args[0], code)
+		return code
 	default:
 		fmt.Fprintf(os.Stderr, "未知子命令: %s\n\n", args[0])
 		printUsage()
@@ -82,7 +92,7 @@ func printUsage() {
   minimax-signin refresh -c configs/alice.yaml`)
 }
 
-func cmdLogin(ctx context.Context, args []string) int {
+func cmdLogin(ctx context.Context, log *logger.Logger, args []string) int {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	cfgPath := fs.String("c", "", "可选：将登录获得的凭据写入/更新到指定 YAML 配置文件")
 	region := fs.String("region", "", "账号区域：cn（默认）或 en；若传入已存在的 -c 文件且未指定，则沿用文件内 region")
@@ -102,8 +112,11 @@ func cmdLogin(ctx context.Context, args []string) int {
 		resolvedRegion = config.RegionCN
 	}
 
+	log.Info("开始执行 login (region=%s, config=%q)", resolvedRegion, *cfgPath)
+
 	endpoints, err := oauth.ResolveEndpoints(resolvedRegion)
 	if err != nil {
+		log.Error("区域参数错误: %v", err)
 		fmt.Fprintf(os.Stderr, "区域参数错误: %v\n", err)
 		return exitError
 	}
@@ -111,10 +124,12 @@ func cmdLogin(ctx context.Context, args []string) int {
 	client := oauth.NewClient(endpoints, nil)
 	devAuth, err := client.StartDeviceAuthorization(ctx)
 	if err != nil {
+		log.Error("发起设备码授权失败: %v", err)
 		fmt.Fprintf(os.Stderr, "发起设备码授权失败: %v\n", err)
 		return exitError
 	}
 
+	log.Info("已获取设备码授权链接 (expires_in=%ds)，等待浏览器确认", int(devAuth.ExpiresIn.Seconds()))
 	fmt.Println("请在浏览器中打开以下链接并确认授权：")
 	fmt.Printf("  授权链接: %s\n", devAuth.VerificationURIComplete)
 	fmt.Printf("  设备码:   %s\n", devAuth.UserCode)
@@ -123,6 +138,7 @@ func cmdLogin(ctx context.Context, args []string) int {
 
 	grant, err := client.PollDeviceToken(ctx, devAuth)
 	if err != nil {
+		log.Error("设备码授权失败: %v", err)
 		fmt.Fprintf(os.Stderr, "授权失败: %v\n", err)
 		if errors.Is(err, oauth.ErrAuthExpired) {
 			return exitAuthExpired
@@ -137,22 +153,25 @@ func cmdLogin(ctx context.Context, args []string) int {
 			ExpiresAt:    grant.ExpiresAt.UTC().Format(time.RFC3339),
 		}
 		if err := config.SaveAuth(*cfgPath, auth, resolvedRegion); err != nil {
+			log.Error("登录成功但写入配置文件失败 (%s): %v", *cfgPath, err)
 			fmt.Fprintf(os.Stderr, "登录成功，但写入配置文件失败: %v\n", err)
 			fmt.Printf("refresh_token: %s\n", grant.RefreshToken)
 			return exitError
 		}
+		log.Info("登录成功并已原子写入 %s (expires_at=%s)", *cfgPath, auth.ExpiresAt)
 		fmt.Printf("登录成功！凭据已原子写入: %s（access_token 有效期至 %s）\n",
 			*cfgPath, grant.ExpiresAt.Local().Format("2006-01-02 15:04:05"))
 		return exitOK
 	}
 
+	log.Info("登录成功（未指定 -c，凭据仅输出到终端，expires_at=%s）", grant.ExpiresAt.UTC().Format(time.RFC3339))
 	fmt.Println("登录成功！（未指定 -c，凭据未写入磁盘）")
 	fmt.Printf("refresh_token: %s\n", grant.RefreshToken)
 	fmt.Printf("expires_at:    %s\n", grant.ExpiresAt.UTC().Format(time.RFC3339))
 	return exitOK
 }
 
-func cmdSignin(ctx context.Context, args []string) int {
+func cmdSignin(ctx context.Context, log *logger.Logger, args []string) int {
 	fs := flag.NewFlagSet("signin", flag.ContinueOnError)
 	target := fs.String("c", "", "必填：单个账号 YAML 配置文件或配置目录路径")
 	if err := fs.Parse(args); err != nil {
@@ -165,11 +184,13 @@ func cmdSignin(ctx context.Context, args []string) int {
 
 	files, err := config.Discover(*target)
 	if err != nil {
+		log.Error("加载配置失败 (target=%q): %v", *target, err)
 		fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
 		return exitError
 	}
+	log.Info("开始执行 signin (target=%q, accounts=%d)", *target, len(files))
 
-	r := runner.New(nil)
+	r := runner.NewWithLogger(nil, log)
 	exitCode := exitOK
 	for _, f := range files {
 		res := r.SigninAccount(ctx, f)
@@ -185,7 +206,7 @@ func cmdSignin(ctx context.Context, args []string) int {
 	return exitCode
 }
 
-func cmdStatus(ctx context.Context, args []string) int {
+func cmdStatus(ctx context.Context, log *logger.Logger, args []string) int {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	target := fs.String("c", "", "必填：单个账号 YAML 配置文件或配置目录路径")
 	if err := fs.Parse(args); err != nil {
@@ -198,11 +219,13 @@ func cmdStatus(ctx context.Context, args []string) int {
 
 	files, err := config.Discover(*target)
 	if err != nil {
+		log.Error("加载配置失败 (target=%q): %v", *target, err)
 		fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
 		return exitError
 	}
+	log.Info("开始执行 status (target=%q, accounts=%d)", *target, len(files))
 
-	r := runner.New(nil)
+	r := runner.NewWithLogger(nil, log)
 	exitCode := exitOK
 	for _, f := range files {
 		res := r.StatusAccount(ctx, f)
@@ -218,7 +241,7 @@ func cmdStatus(ctx context.Context, args []string) int {
 	return exitCode
 }
 
-func cmdRefresh(ctx context.Context, args []string) int {
+func cmdRefresh(ctx context.Context, log *logger.Logger, args []string) int {
 	fs := flag.NewFlagSet("refresh", flag.ContinueOnError)
 	target := fs.String("c", "", "必填：单个账号 YAML 配置文件或配置目录路径")
 	if err := fs.Parse(args); err != nil {
@@ -231,11 +254,13 @@ func cmdRefresh(ctx context.Context, args []string) int {
 
 	files, err := config.Discover(*target)
 	if err != nil {
+		log.Error("加载配置失败 (target=%q): %v", *target, err)
 		fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
 		return exitError
 	}
+	log.Info("开始执行 refresh (target=%q, accounts=%d)", *target, len(files))
 
-	r := runner.New(nil)
+	r := runner.NewWithLogger(nil, log)
 	exitCode := exitOK
 	for _, f := range files {
 		res := r.RefreshAccount(ctx, f)
