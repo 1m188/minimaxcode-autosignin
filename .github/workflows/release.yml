@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload:
+    name: Build & Upload Release Assets
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Verify and test
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          build_target() {
+            local goos="$1"
+            local goarch="$2"
+            local platform="$3"
+            local ext="$4"
+            local archive_type="$5"
+
+            local stage="dist/minimax-signin-${platform}"
+            mkdir -p "${stage}/configs"
+
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
+              go build -trimpath -ldflags="-s -w" \
+              -o "${stage}/minimax-signin${ext}" \
+              ./cmd/minimax-signin
+
+            cp configs/account.example.yaml "${stage}/configs/account.example.yaml"
+            cp README.md "${stage}/README.md"
+
+            if [ "${archive_type}" = "zip" ]; then
+              (cd dist && zip -r "minimax-signin-${platform}.zip" "minimax-signin-${platform}")
+            else
+              tar -czf "dist/minimax-signin-${platform}.tar.gz" -C dist "minimax-signin-${platform}"
+            fi
+
+            rm -rf "${stage}"
+          }
+
+          build_target windows amd64 win-x64   ".exe" "zip"
+          build_target linux   amd64 linux-x64 ""     "tar.gz"
+          build_target darwin  amd64 macos-x64 ""     "tar.gz"
+
+          ls -lh dist/
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "${TAG_NAME}" \
+            dist/minimax-signin-win-x64.zip \
+            dist/minimax-signin-linux-x64.tar.gz \
+            dist/minimax-signin-macos-x64.tar.gz \
+            --clobber
