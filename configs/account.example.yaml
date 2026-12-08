@@ -1,0 +1,37 @@
+# MiniMax Code 自动签到账号配置示例
+# 使用方式：
+#   1. 将本文件复制为任意 *.yaml 或 *.yml（例如 configs/alice.yaml）
+#   2. 真实账号文件已在 .gitignore 中忽略，不会误提交到 Git 仓库
+#   3. 传入单个文件执行单账号签到，传入整个 configs/ 目录自动遍历目录内所有账号
+
+# 可选：账号备注名，用于终端日志和钉钉推送标题；留空时默认取文件名
+name: "主账号"
+
+# 可选：账号所属区域
+# 可选值：
+#   - cn：国内版（默认，account.minimax.cn / agent.minimax.cn）
+#   - en：海外版（account.minimax.io / agent.minimax.io）
+region: "cn"
+
+# 鉴权凭据区
+# 推荐使用 `minimax-signin login -c configs/alice.yaml` 自动完成设备码登录并写入；
+# 服务端对 refresh_token 采用一次性轮换策略，每次刷新后程序会自动原子写回此区域，
+# 且会完整保留你在本文件中写的所有注释和排版。
+auth:
+  # 必填：通过 login 子命令获取的 refresh_token
+  refresh_token: ""
+  # 自动维护：短期 access_token（约 12 小时有效，未过期时直接复用以减少刷新）
+  access_token: ""
+  # 自动维护：access_token 过期时间（RFC3339 格式，例如 2026-12-08T12:00:00Z）
+  expires_at: ""
+
+# 可选：本账号独立的通知配置；多账号目录下每个账号各自按自己的配置独立推送
+# 不需要推送时可删除整个 notify 段，或将 webhook 留空
+notify:
+  dingtalk:
+    # 钉钉自定义机器人 Webhook 地址
+    # 示例：https://oapi.dingtalk.com/robot/send?access_token=xxxxxxxx
+    webhook: ""
+    # 可选：钉钉机器人开启「加签」安全设置时填写 SEC 开头的密钥；
+    # 如果机器人仅开启「自定义关键词」模式（如关键词包含“签到”或“MiniMax”），此处留空即可
+    secret: ""

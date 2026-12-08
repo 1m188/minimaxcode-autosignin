@@ -1,0 +1,16 @@
+# 忽略所有真实账号配置，仅保留示例模板
+configs/*.yaml
+configs/*.yml
+!configs/*.example.yaml
+!configs/*.example.yml
+*.account.yaml
+*.account.yml
+config.yaml
+config.yml
+
+# 忽略原子写回产生的临时文件
+*.tmp
+
+# Go 编译产物
+/bin/
+*.exe
