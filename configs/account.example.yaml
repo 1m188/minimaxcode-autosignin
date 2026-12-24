@@ -25,6 +25,13 @@ auth:
   # 自动维护：access_token 过期时间（RFC3339 格式，例如 2026-12-08T12:00:00Z）
   expires_at: ""
 
+# 账号静态客户端身份（由 login -c 在登录时一次性写入，之后保持不变；日常签到只读取）
+# uuid / device_id 用于对齐官方桌面端的固定设备特征；user_id 为账号真实用户 ID（可选）
+client:
+  uuid: ""
+  device_id: ""
+  user_id: ""
+
 # 可选：本账号独立的通知配置；多账号目录下每个账号各自按自己的配置独立推送
 # 不需要推送时可删除整个 notify 段，或将 webhook 留空
 notify:

@@ -2,8 +2,10 @@ package minimax
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -159,11 +161,81 @@ func (p *SigninPanel) StreakDays() int {
 	return streak
 }
 
+// Validate checks that the sign-in panel matches the official client's expected shape.
+func (p *SigninPanel) Validate() error {
+	if p == nil {
+		return fmt.Errorf("signin panel is nil")
+	}
+	if p.Scene < 0 || p.Scene > 4 {
+		return fmt.Errorf("invalid signin scene %d", p.Scene)
+	}
+	if len(p.Days) != 7 {
+		return fmt.Errorf("signin panel must contain 7 days, got %d", len(p.Days))
+	}
+	seen := make(map[int]bool, 7)
+	claimable := 0
+	today := 0
+	for _, d := range p.Days {
+		if d.DayNo < 1 || d.DayNo > 7 || seen[d.DayNo] {
+			return fmt.Errorf("invalid or duplicate day_no %d", d.DayNo)
+		}
+		seen[d.DayNo] = true
+		if d.Points < 0 || d.BonusPoints < 0 {
+			return fmt.Errorf("day %d has negative points", d.DayNo)
+		}
+		if d.Status < DayStatusUpcoming || d.Status > DayStatusDisabled {
+			return fmt.Errorf("day %d has invalid status %d", d.DayNo, d.Status)
+		}
+		if d.Status == DayStatusClaimable {
+			claimable++
+		}
+		if d.IsToday {
+			today++
+		}
+	}
+	if claimable > 1 {
+		return fmt.Errorf("signin panel has %d claimable days", claimable)
+	}
+	if today > 1 {
+		return fmt.Errorf("signin panel has %d today entries", today)
+	}
+	return nil
+}
+
+// Validate checks that the claim response matches the official client's expected shape.
+func (r *ClaimResponse) Validate() error {
+	if r == nil {
+		return fmt.Errorf("signin claim response is nil")
+	}
+	if strings.TrimSpace(r.ClaimID) == "" {
+		return fmt.Errorf("signin claim response has empty claim_id")
+	}
+	if r.ClaimResult != ClaimResultClaimed && r.ClaimResult != ClaimResultAlreadyClaimed {
+		return fmt.Errorf("invalid claim_result %d", r.ClaimResult)
+	}
+	if r.DayNo < 1 || r.DayNo > 7 {
+		return fmt.Errorf("invalid claim day_no %d", r.DayNo)
+	}
+	if r.Points < 0 {
+		return fmt.Errorf("negative claim points %d", r.Points)
+	}
+	if r.ExpireAtMs <= 0 {
+		return fmt.Errorf("invalid expire_at_ms %d", r.ExpireAtMs)
+	}
+	if err := r.Panel.Validate(); err != nil {
+		return fmt.Errorf("invalid claim panel: %w", err)
+	}
+	return nil
+}
+
 // GetSigninStatus fetches the current 7-day sign-in panel.
 func (c *Client) GetSigninStatus(ctx context.Context, accessToken string) (*SigninPanel, error) {
 	var panel SigninPanel
 	if err := c.DoJSON(ctx, http.MethodGet, signinStatusPath, accessToken, nil, &panel); err != nil {
 		return nil, err
+	}
+	if err := panel.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid signin status response: %w", err)
 	}
 	return &panel, nil
 }
@@ -173,6 +245,9 @@ func (c *Client) ClaimSignin(ctx context.Context, accessToken string) (*ClaimRes
 	var resp ClaimResponse
 	if err := c.DoJSON(ctx, http.MethodPost, signinClaimPath, accessToken, map[string]any{}, &resp); err != nil {
 		return nil, err
+	}
+	if err := resp.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid signin claim response: %w", err)
 	}
 	return &resp, nil
 }

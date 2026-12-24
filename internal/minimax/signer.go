@@ -15,10 +15,58 @@ const (
 	appID          = "3001"
 	bizID          = "3"
 	versionCode    = "22201"
-	desktopVersion = "3.1.24"
+	desktopVersion = "3.1.29"
 	sigSalt        = "I*7Cf%WZ#S&%1RlZJ&C2"
 	yySuffix       = "ooui"
 )
+
+// ClientProfile holds the stable client fingerprint parameters sent with API requests.
+type ClientProfile struct {
+	UUID            string
+	DeviceID        string
+	UserID          string
+	DeviceMemory    string
+	CPUCoreNum      string
+	BrowserLanguage string
+	BrowserPlatform string
+	ScreenWidth     string
+	ScreenHeight    string
+}
+
+func (p ClientProfile) normalized(region string) ClientProfile {
+	p.UUID = strings.TrimSpace(p.UUID)
+	if p.UUID == "" {
+		p.UUID = newUUIDv4()
+	}
+	p.DeviceID = strings.TrimSpace(p.DeviceID)
+	if p.DeviceID == "" {
+		p.DeviceID = randomDeviceID()
+	}
+	p.UserID = strings.TrimSpace(p.UserID)
+	if strings.TrimSpace(p.DeviceMemory) == "" {
+		p.DeviceMemory = "16"
+	}
+	if strings.TrimSpace(p.CPUCoreNum) == "" {
+		p.CPUCoreNum = "16"
+	}
+	if strings.TrimSpace(p.BrowserLanguage) == "" {
+		if strings.EqualFold(region, "en") {
+			p.BrowserLanguage = "en-US"
+		} else {
+			p.BrowserLanguage = "zh-CN"
+		}
+	}
+	if strings.TrimSpace(p.BrowserPlatform) == "" {
+		p.BrowserPlatform = "Win32"
+	}
+	if strings.TrimSpace(p.ScreenWidth) == "" {
+		p.ScreenWidth = "1280"
+	}
+	if strings.TrimSpace(p.ScreenHeight) == "" {
+		p.ScreenHeight = "800"
+	}
+	return p
+}
 
 // SignedRequest holds the signed URL path/query and required signature headers.
 type SignedRequest struct {
@@ -28,8 +76,17 @@ type SignedRequest struct {
 	YY            string
 }
 
-// SignRequest builds the desktop query parameters and computes x-timestamp, x-signature, and yy.
+// SignRequest builds desktop query parameters with a fresh ephemeral profile and
+// computes x-timestamp, x-signature, and yy.
 func SignRequest(method, apiPath, region, bodyStr string, now time.Time) SignedRequest {
+	return SignRequestWithProfile(method, apiPath, region, bodyStr, now, ClientProfile{})
+}
+
+// SignRequestWithProfile builds desktop query parameters using the provided
+// stable client profile and computes x-timestamp, x-signature, and yy.
+func SignRequestWithProfile(method, apiPath, region, bodyStr string, now time.Time, profile ClientProfile) SignedRequest {
+	profile = profile.normalized(region)
+
 	ms := now.UnixMilli()
 	sec := ms / 1000
 	msStr := strconv.FormatInt(ms, 10)
@@ -52,10 +109,19 @@ func SignRequest(method, apiPath, region, bodyStr string, now time.Time) SignedR
 	params.Set("desktop_version", desktopVersion)
 	params.Set("sys_language", lang)
 	params.Set("lang", lang)
-	params.Set("uuid", newUUIDv4())
-	params.Set("device_id", randomDeviceID())
+	params.Set("uuid", profile.UUID)
+	params.Set("device_id", profile.DeviceID)
 	params.Set("os_name", "Windows")
 	params.Set("browser_name", "Chrome")
+	params.Set("device_memory", profile.DeviceMemory)
+	params.Set("cpu_core_num", profile.CPUCoreNum)
+	params.Set("browser_language", profile.BrowserLanguage)
+	params.Set("browser_platform", profile.BrowserPlatform)
+	if profile.UserID != "" {
+		params.Set("user_id", profile.UserID)
+	}
+	params.Set("screen_width", profile.ScreenWidth)
+	params.Set("screen_height", profile.ScreenHeight)
 	params.Set("client", "desktop")
 
 	sep := "?"

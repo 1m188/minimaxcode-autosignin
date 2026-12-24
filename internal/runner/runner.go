@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"minimaxcode-autosignin/internal/config"
@@ -107,6 +108,11 @@ func (r *Runner) SigninAccount(ctx context.Context, cfgPath string) SigninOutcom
 
 	notifier := buildNotifier(cfg, r.httpClient)
 
+	if err := validateClientIdentity(cfg); err != nil {
+		r.failOutcome(ctx, notifier, &outcome, err)
+		return outcome
+	}
+
 	endpoints, err := oauth.ResolveEndpoints(region)
 	if err != nil {
 		outcome.Event = notify.EventError
@@ -119,6 +125,7 @@ func (r *Runner) SigninAccount(ctx context.Context, cfgPath string) SigninOutcom
 
 	oauthClient := oauth.NewClient(endpoints, r.httpClient)
 	apiClient := minimax.NewClient(endpoints.AgentOrigin, region, r.httpClient)
+	apiClient.SetProfile(clientProfileFromConfig(cfg))
 
 	var panel *minimax.SigninPanel
 	rotated, err := r.withTokenRetry(ctx, cfgPath, cfg, oauthClient, region, func(accessToken string) error {
@@ -145,13 +152,8 @@ func (r *Runner) SigninAccount(ctx context.Context, cfgPath string) SigninOutcom
 		return outcome
 	}
 
-	var claimResp *minimax.ClaimResponse
-	rotated2, err := r.withTokenRetry(ctx, cfgPath, cfg, oauthClient, region, func(accessToken string) error {
-		var claimErr error
-		claimResp, claimErr = apiClient.ClaimSignin(ctx, accessToken)
-		return claimErr
-	})
-	if rotated2 {
+	claimResp, verifiedPanel, claimedNow, claimRotated, err := r.claimAndVerify(ctx, cfgPath, cfg, oauthClient, apiClient, region)
+	if claimRotated {
 		outcome.TokenRotated = true
 	}
 	if err != nil {
@@ -162,14 +164,17 @@ func (r *Runner) SigninAccount(ctx context.Context, cfgPath string) SigninOutcom
 	outcome.DayNo = claimResp.DayNo
 	outcome.Points = claimResp.Points
 	outcome.ExpireAt = claimResp.ExpireTime()
-	outcome.StreakDays = claimResp.Panel.StreakDays()
-	if claimResp.ClaimResult == minimax.ClaimResultAlreadyClaimed {
+	outcome.StreakDays = verifiedPanel.StreakDays()
+	r.log.Info("[%s] 签到响应已校验: claim_id=%s claim_result=%d day=%d/7 points=%d expire_at=%s",
+		outcome.AccountName, claimResp.ClaimID, claimResp.ClaimResult, outcome.DayNo, outcome.Points,
+		outcome.ExpireAt.Local().Format("2006-01-02 15:04:05"))
+	if !claimedNow {
 		outcome.Event = notify.EventAlreadySigned
 		outcome.Detail = "今日已完成签到（服务端返回已领取）"
 		r.log.Info("[%s] 服务端返回今日已领取 (day=%d/7, streak=%d)", outcome.AccountName, outcome.DayNo, outcome.StreakDays)
 	} else {
 		outcome.Event = notify.EventSigninSuccess
-		outcome.Detail = "签到领取成功"
+		outcome.Detail = "签到领取成功（已校验今日状态）"
 		r.log.Info("[%s] 签到成功 (day=%d/7, points=+%d, streak=%d)", outcome.AccountName, outcome.DayNo, outcome.Points, outcome.StreakDays)
 	}
 	r.fetchCreditBestEffort(ctx, cfgPath, cfg, oauthClient, apiClient, region, &outcome.CreditBalance, &outcome.CreditErr, &outcome.TokenRotated)
@@ -208,6 +213,7 @@ func (r *Runner) StatusAccount(ctx context.Context, cfgPath string) StatusOutcom
 
 	oauthClient := oauth.NewClient(endpoints, r.httpClient)
 	apiClient := minimax.NewClient(endpoints.AgentOrigin, region, r.httpClient)
+	apiClient.SetProfile(clientProfileFromConfig(cfg))
 
 	var panel *minimax.SigninPanel
 	rotated, err := r.withTokenRetry(ctx, cfgPath, cfg, oauthClient, region, func(accessToken string) error {
@@ -339,6 +345,24 @@ func (r *Runner) ensureAccessToken(
 	cfg.Auth = newAuth
 	r.log.Info("[%s] Token 刷新成功并已原子写回 %s (expires_at=%s)", name, cfgPath, newAuth.ExpiresAt)
 	return grant.AccessToken, true, nil
+}
+
+func clientProfileFromConfig(cfg *config.AccountConfig) minimax.ClientProfile {
+	if cfg == nil {
+		return minimax.ClientProfile{}
+	}
+	return minimax.ClientProfile{
+		UUID:     cfg.Client.UUID,
+		DeviceID: cfg.Client.DeviceID,
+		UserID:   cfg.Client.UserID,
+	}
+}
+
+func validateClientIdentity(cfg *config.AccountConfig) error {
+	if cfg == nil || strings.TrimSpace(cfg.Client.UUID) == "" || strings.TrimSpace(cfg.Client.DeviceID) == "" {
+		return fmt.Errorf("配置缺少静态客户端身份（client.uuid / client.device_id），请先重新执行 minimax-signin login -c <配置文件>")
+	}
+	return nil
 }
 
 func (r *Runner) fetchCreditBestEffort(

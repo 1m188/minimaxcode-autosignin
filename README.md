@@ -8,6 +8,7 @@
 - **统一 YAML 配置**：每个账号对应一份独立 YAML 文件，`-c` 传入单文件即单账号签到，传入目录即自动遍历目录内所有账号。
 - **安全处理 Token 轮换**：服务端对 `refresh_token` 采用一次性轮换 + 重放检测策略。程序未过期时优先复用 `access_token`，需要刷新时通过 `yaml.Node` 精准更新 `auth` 节点并原子写回，完整保留你的注释与排版。
 - **幂等签到 + 钉钉通知**：今日已签自动跳过；每次执行按各账号独立配置发送钉钉 Markdown 通知（支持自定义关键词与 HMAC-SHA256 加签）。
+- **官方客户端特征 + 领取校验**：请求固定使用官方桌面端 `User-Agent` 与设备特征（`uuid` / `device_id` / `user_id` 在 `login -c` 时一次性写入配置，之后保持不变），领取后再次查询签到状态确认真正生效，避免被服务端假成功响应误导。
 - **按日落盘日志**：运行日志自动写入当前工作目录下的 `logs/YYYYMMDD.log`（如 `logs/20261208.log`），同日追加、跨日分文件，且不记录敏感 Token。
 - **无内置调度**：专注 CLI 核心职责，定时调度直接交给系统 `cron`、`systemd timer` 或 Windows 任务计划程序。
 
@@ -84,6 +85,9 @@ cp configs/account.example.yaml configs/alice.yaml
 | `auth.refresh_token` | 是 | OAuth `refresh_token`，每次刷新由服务端轮换并自动原子写回 |
 | `auth.access_token` | 自动 | 短期 `access_token`（约 12 小时），未过期时自动复用 |
 | `auth.expires_at` | 自动 | `access_token` 过期时间（RFC3339 格式） |
+| `client.uuid` | 自动 | 账号固定的客户端 UUID（`login -c` 时生成写入，之后不变；已有值会保留） |
+| `client.device_id` | 自动 | 账号固定的 8 位设备 ID（`login -c` 时生成写入，之后不变；已有值会保留） |
+| `client.user_id` | 自动 | 账号真实用户 ID（`login -c` 时查询并写入，之后不变；获取失败时请求可不带该参数） |
 | `notify.dingtalk.webhook` | 否 | 钉钉自定义机器人 Webhook，留空则不推送 |
 | `notify.dingtalk.secret` | 否 | 钉钉机器人「加签」密钥（`SEC...`）；关键词模式留空即可 |
 
@@ -95,5 +99,6 @@ cp configs/account.example.yaml configs/alice.yaml
 
 ## 注意事项
 
+- **账号静态身份在登录时初始化**：`client.uuid` / `client.device_id` / `client.user_id` 只在 `login -c` 时写入，日常 `signin` 只读取；旧配置若缺少 `client` 段，请重新执行一次 `login -c` 补齐，否则 `signin` 会报配置错误。
 - **不要在多台机器共用同一份 `refresh_token`**：服务端开启了重放检测，一旦旧 `refresh_token` 被重复提交，整条授权链会被立即吊销。
 - 本工具仅用于个人学习与日常便捷签到，请合理控制调用频率（建议每日一次）。

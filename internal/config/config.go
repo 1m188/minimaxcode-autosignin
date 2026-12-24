@@ -17,6 +17,7 @@ type AccountConfig struct {
 	Name   string       `yaml:"name,omitempty"`
 	Region string       `yaml:"region,omitempty"`
 	Auth   AuthConfig   `yaml:"auth"`
+	Client ClientConfig `yaml:"client,omitempty"`
 	Notify NotifyConfig `yaml:"notify,omitempty"`
 }
 
@@ -25,6 +26,13 @@ type AuthConfig struct {
 	RefreshToken string `yaml:"refresh_token"`
 	AccessToken  string `yaml:"access_token,omitempty"`
 	ExpiresAt    string `yaml:"expires_at,omitempty"`
+}
+
+// ClientConfig stores stable client fingerprint fields used by MiniMax API requests.
+type ClientConfig struct {
+	UUID     string `yaml:"uuid,omitempty"`
+	DeviceID string `yaml:"device_id,omitempty"`
+	UserID   string `yaml:"user_id,omitempty"`
 }
 
 // NotifyConfig groups per-account notification channels.

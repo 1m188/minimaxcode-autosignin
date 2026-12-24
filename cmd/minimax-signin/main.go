@@ -92,6 +92,42 @@ func printUsage() {
   minimax-signin refresh -c configs/alice.yaml`)
 }
 
+// initializeLoginClientIdentity writes the account-static client fingerprint at
+// login time. Existing uuid/device_id/user_id values are preserved.
+func initializeLoginClientIdentity(ctx context.Context, log *logger.Logger, cfgPath, region, agentOrigin, accessToken string) error {
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		return fmt.Errorf("reload config after saving auth: %w", err)
+	}
+	if err := config.EnsureClientIdentity(cfgPath, cfg); err != nil {
+		return fmt.Errorf("write client identity: %w", err)
+	}
+	if strings.TrimSpace(cfg.Client.UserID) != "" {
+		log.Info("客户端身份已初始化 (uuid=%s, device_id=%s)", cfg.Client.UUID, cfg.Client.DeviceID)
+		return nil
+	}
+
+	apiClient := minimax.NewClient(agentOrigin, region, nil)
+	apiClient.SetProfile(minimax.ClientProfile{UUID: cfg.Client.UUID, DeviceID: cfg.Client.DeviceID})
+	uid, uidErr := apiClient.GetUserID(ctx, accessToken)
+	if uidErr != nil {
+		log.Warn("客户端设备标识已写入，但获取 user_id 失败（后续请求将不带 user_id）: %v", uidErr)
+		return nil
+	}
+	uid = strings.TrimSpace(uid)
+	if uid == "" {
+		log.Warn("客户端设备标识已写入，但用户资料接口未返回 user_id（后续请求将不带 user_id）")
+		return nil
+	}
+	cfg.Client.UserID = uid
+	if err := config.SaveClientIdentity(cfgPath, cfg.Client, region); err != nil {
+		log.Warn("获取到 user_id 但写回配置失败（后续请求将不带 user_id）: %v", err)
+		return nil
+	}
+	log.Info("客户端身份已初始化 (uuid=%s, device_id=%s, user_id=%s)", cfg.Client.UUID, cfg.Client.DeviceID, cfg.Client.UserID)
+	return nil
+}
+
 func cmdLogin(ctx context.Context, log *logger.Logger, args []string) int {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	cfgPath := fs.String("c", "", "可选：将登录获得的凭据写入/更新到指定 YAML 配置文件")
@@ -158,8 +194,13 @@ func cmdLogin(ctx context.Context, log *logger.Logger, args []string) int {
 			fmt.Printf("refresh_token: %s\n", grant.RefreshToken)
 			return exitError
 		}
+		if err := initializeLoginClientIdentity(ctx, log, *cfgPath, resolvedRegion, endpoints.AgentOrigin, grant.AccessToken); err != nil {
+			log.Error("登录凭据已写入，但初始化客户端身份失败 (%s): %v", *cfgPath, err)
+			fmt.Fprintf(os.Stderr, "登录凭据已写入，但初始化客户端身份失败: %v\n", err)
+			return exitError
+		}
 		log.Info("登录成功并已原子写入 %s (expires_at=%s)", *cfgPath, auth.ExpiresAt)
-		fmt.Printf("登录成功！凭据已原子写入: %s（access_token 有效期至 %s）\n",
+		fmt.Printf("登录成功！凭据与客户端身份已原子写入: %s（access_token 有效期至 %s）\n",
 			*cfgPath, grant.ExpiresAt.Local().Format("2006-01-02 15:04:05"))
 		return exitOK
 	}

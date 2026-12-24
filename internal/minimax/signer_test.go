@@ -32,6 +32,44 @@ func TestSignRequestHeaders(t *testing.T) {
 	if !strings.Contains(signed.PathWithQuery, "client=desktop") || !strings.Contains(signed.PathWithQuery, "app_id=3001") {
 		t.Fatalf("missing expected query params in %s", signed.PathWithQuery)
 	}
+	if !strings.Contains(signed.PathWithQuery, "desktop_version="+desktopVersion) {
+		t.Fatalf("missing desktop_version %s in %s", desktopVersion, signed.PathWithQuery)
+	}
+}
+
+func TestSignRequestWithProfileUsesStableIdentity(t *testing.T) {
+	fixed := time.UnixMilli(1765156800123).UTC()
+	profile := ClientProfile{
+		UUID:     "3945d2e5-7b39-4d2b-a760-6d6d25dc5b8a",
+		DeviceID: "72818971",
+		UserID:   "500661444056596487",
+	}
+	signed := SignRequestWithProfile("POST", signinClaimPath, "cn", "{}", fixed, profile)
+
+	checks := map[string]string{
+		"uuid":             profile.UUID,
+		"device_id":        profile.DeviceID,
+		"user_id":          profile.UserID,
+		"desktop_version":  desktopVersion,
+		"version_code":     versionCode,
+		"device_memory":    "16",
+		"cpu_core_num":     "16",
+		"browser_language": "zh-CN",
+		"browser_platform": "Win32",
+		"screen_width":     "1280",
+		"screen_height":    "800",
+	}
+	for key, want := range checks {
+		if !strings.Contains(signed.PathWithQuery, key+"="+want) {
+			t.Errorf("expected %s=%s in query: %s", key, want, signed.PathWithQuery)
+		}
+	}
+	if desktopVersion != "3.1.29" {
+		t.Fatalf("desktopVersion should stay in sync with the official desktop client: %s", desktopVersion)
+	}
+	if !strings.Contains(desktopUserAgent, "MiniMax/"+desktopVersion) {
+		t.Fatalf("User-Agent version does not match desktopVersion: %q", desktopUserAgent)
+	}
 }
 
 func TestSigninPanelHelpers(t *testing.T) {

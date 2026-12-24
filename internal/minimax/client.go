@@ -11,7 +11,11 @@ import (
 	"time"
 )
 
-const needLoginStatusCode = 1000048
+const (
+	needLoginStatusCode = 1000048
+	desktopUserAgent    = "MiniMaxAgent Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) MiniMax/" + desktopVersion + " Chrome/148.0.7778.280 Safari/537.36"
+	acceptHeader        = "application/json, text/plain, */*"
+)
 
 // ErrUnauthorized indicates the access token was rejected by the API.
 var ErrUnauthorized = errors.New("minimax API unauthorized")
@@ -22,6 +26,7 @@ type Client struct {
 	region     string
 	httpClient *http.Client
 	now        func() time.Time
+	profile    ClientProfile
 }
 
 // NewClient constructs a MiniMax API client for the given base URL and region.
@@ -34,7 +39,14 @@ func NewClient(baseURL, region string, httpClient *http.Client) *Client {
 		region:     region,
 		httpClient: httpClient,
 		now:        time.Now,
+		profile:    ClientProfile{}.normalized(region),
 	}
+}
+
+// SetProfile updates the stable client fingerprint used for API requests.
+// Empty identity fields are generated once and reused by this client.
+func (c *Client) SetProfile(profile ClientProfile) {
+	c.profile = profile.normalized(c.region)
 }
 
 type apiEnvelope struct {
@@ -92,7 +104,7 @@ func (c *Client) doRaw(ctx context.Context, method, apiPath, accessToken string,
 		bodyReader = strings.NewReader(bodyStr)
 	}
 
-	signed := SignRequest(method, apiPath, c.region, bodyStr, c.now())
+	signed := SignRequestWithProfile(method, apiPath, c.region, bodyStr, c.now(), c.profile)
 	fullURL := c.baseURL + signed.PathWithQuery
 
 	req, err := http.NewRequestWithContext(ctx, method, fullURL, bodyReader)
@@ -100,7 +112,10 @@ func (c *Client) doRaw(ctx context.Context, method, apiPath, accessToken string,
 		return nil, nil, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", acceptHeader)
+	req.Header.Set("User-Agent", desktopUserAgent)
+	req.Header.Set("Origin", c.baseURL)
+	req.Header.Set("Referer", c.baseURL+"/")
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("x-timestamp", signed.Timestamp)
 	req.Header.Set("x-signature", signed.Signature)
