@@ -360,7 +360,7 @@ func clientProfileFromConfig(cfg *config.AccountConfig) minimax.ClientProfile {
 
 func validateClientIdentity(cfg *config.AccountConfig) error {
 	if cfg == nil || strings.TrimSpace(cfg.Client.UUID) == "" || strings.TrimSpace(cfg.Client.DeviceID) == "" {
-		return fmt.Errorf("配置缺少静态客户端身份（client.uuid / client.device_id），请先重新执行 minimax-signin login -c <配置文件>")
+		return fmt.Errorf("配置缺少静态客户端身份（client.uuid / client.device_id），请先重新执行 minimaxcode-autosignin login -c <配置文件>")
 	}
 	return nil
 }

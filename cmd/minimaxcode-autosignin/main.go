@@ -70,7 +70,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, `MiniMax Code 自动签到工具
 
 用法:
-  minimax-signin <command> [flags]
+  minimaxcode-autosignin <command> [flags]
 
 子命令:
   login    通过 OAuth 设备码授权登录；不传 -c 仅打印 refresh_token，传 -c 则自动写入/更新该 YAML 配置文件
@@ -84,12 +84,12 @@ func printUsage() {
   2  存在账号登录凭据已失效，需要重新执行 login
 
 示例:
-  minimax-signin login
-  minimax-signin login -c configs/alice.yaml
-  minimax-signin signin -c configs/alice.yaml
-  minimax-signin signin -c configs/
-  minimax-signin status -c configs/
-  minimax-signin refresh -c configs/alice.yaml`)
+  minimaxcode-autosignin login
+  minimaxcode-autosignin login -c configs/alice.yaml
+  minimaxcode-autosignin signin -c configs/alice.yaml
+  minimaxcode-autosignin signin -c configs/
+  minimaxcode-autosignin status -c configs/
+  minimaxcode-autosignin refresh -c configs/alice.yaml`)
 }
 
 // initializeLoginClientIdentity writes the account-static client fingerprint at

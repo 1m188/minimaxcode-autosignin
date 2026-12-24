@@ -14,7 +14,7 @@ name: "主账号"
 region: "cn"
 
 # 鉴权凭据区
-# 推荐使用 `minimax-signin login -c configs/alice.yaml` 自动完成设备码登录并写入；
+# 推荐使用 `minimaxcode-autosignin login -c configs/alice.yaml` 自动完成设备码登录并写入；
 # 服务端对 refresh_token 采用一次性轮换策略，每次刷新后程序会自动原子写回此区域，
 # 且会完整保留你在本文件中写的所有注释和排版。
 auth:

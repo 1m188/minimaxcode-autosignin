@@ -17,13 +17,13 @@
 需要 Go 1.21+：
 
 ```bash
-go build -o minimax-signin ./cmd/minimax-signin
+go build -o minimaxcode-autosignin ./cmd/minimaxcode-autosignin
 ```
 
 Windows：
 
 ```powershell
-go build -o minimax-signin.exe ./cmd/minimax-signin
+go build -o minimaxcode-autosignin.exe ./cmd/minimaxcode-autosignin
 ```
 
 ## 快速开始
@@ -43,35 +43,35 @@ cp configs/account.example.yaml configs/alice.yaml
 推荐直接配合 `-c` 自动写入凭据（会保留文件内原有注释与 `notify` 配置）：
 
 ```bash
-./minimax-signin login -c configs/alice.yaml
+./minimaxcode-autosignin login -c configs/alice.yaml
 ```
 
 如果只想获取 `refresh_token` 而不写入磁盘，直接运行：
 
 ```bash
-./minimax-signin login
+./minimaxcode-autosignin login
 ```
 
 海外版账号可指定 `--region en`：
 
 ```bash
-./minimax-signin login --region en -c configs/overseas.yaml
+./minimaxcode-autosignin login --region en -c configs/overseas.yaml
 ```
 
 ### 3. 查询状态与执行签到
 
 ```bash
 # 查询单个账号 7 天签到状态
-./minimax-signin status -c configs/alice.yaml
+./minimaxcode-autosignin status -c configs/alice.yaml
 
 # 单个账号签到
-./minimax-signin signin -c configs/alice.yaml
+./minimaxcode-autosignin signin -c configs/alice.yaml
 
 # 遍历目录内所有 *.yaml / *.yml 账号批量签到（自动跳过 *.example.yaml）
-./minimax-signin signin -c configs/
+./minimaxcode-autosignin signin -c configs/
 
 # 手动强制刷新 Token 并写回
-./minimax-signin refresh -c configs/alice.yaml
+./minimaxcode-autosignin refresh -c configs/alice.yaml
 ```
 
 ## 配置文件说明

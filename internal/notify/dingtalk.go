@@ -168,7 +168,7 @@ func formatMarkdown(msg Message) (string, string) {
 		lines = append(lines, fmt.Sprintf("- **说明**：%s", msg.Detail))
 	}
 	if msg.Event == EventAuthExpired {
-		lines = append(lines, "- **处理建议**：请重新执行 `minimax-signin login` 更新该账号的 `refresh_token`。")
+		lines = append(lines, "- **处理建议**：请重新执行 `minimaxcode-autosignin login` 更新该账号的 `refresh_token`。")
 	}
 	lines = append(lines, fmt.Sprintf("- **时间**：%s", timeStr))
 
